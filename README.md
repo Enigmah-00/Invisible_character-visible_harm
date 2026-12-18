@@ -1,14 +1,109 @@
-# Invisible Characters, Visible Harm — code and results
+# Invisible Characters, Visible Harm: How Tokenization Lets Attackers Fool Bangla Content Moderation
 
-Artifact for the ICCIT 2026 submission on zero-width evasion of Bangla content
-moderation. Anonymized for double-blind review.
+Code and results of our paper at the 29th International Conference on Computer
+and Information Technology (**ICCIT 2026**), 18–20 December 2026, Cox's Bazar,
+Bangladesh. Accepted as a poster, paper 2655.
 
-Two invisible Unicode characters that Bangla needs for ordinary spelling —
-ZWNJ (U+200C) and ZWJ (U+200D) — can be inserted into a comment so that the text
-renders identically but a moderation model stops flagging it. Whether a model is
-affected is decided by its tokenizer: `BertTokenizer._clean_text` deletes every
-Unicode category-C character, so BERT-family models never see the attack, while
-SentencePiece and byte-pair tokenizers pass it through.
+**Mahdi Hasan Qurishi, Umme Zoayria Abedin and Md Shahidur Rahman**\
+Department of Computer Science and Engineering, Shahjalal University of Science
+and Technology, Sylhet, Bangladesh
+
+**[Try the live demo](https://enigmah-00.github.io/Invisible_character-visible_harm/)**:
+two lines of Bangla that look the same, but one of them is attacked. It runs in
+your browser, also on a phone.
+
+## In short
+
+Bangla needs two invisible Unicode characters for ordinary spelling: ZWNJ
+(U+200C) and ZWJ (U+200D). An attacker can put them inside the words of a
+hateful comment. People see the same text, but many moderation models read
+broken pieces and stop flagging it.
+
+The tokenizer decides which models are fooled:
+
+- **SentencePiece and byte-pair tokenizers** (XLM-R, BanglaT5, mDeBERTa-v3 and
+  every LLM we tested) pass the characters through. With ZWNJ, the three
+  fine-tuned models miss 69–99% of the hateful comments they caught before.
+- **BERT-family tokenizers** (BanglaBERT, MuRIL) delete every Unicode
+  category-C character in `BertTokenizer._clean_text`. ZWNJ is in category C,
+  so it never reaches the model. This protection is an accident. The combining
+  grapheme joiner CGJ (U+034F) is just as invisible, but it is in category Mn:
+  it survives, turns whole words into `[UNK]`, and the two models then miss
+  99.8% and 100% of the hateful comments they caught.
+- **LLM moderators** fall back to a default answer for text they cannot read.
+  Qwen2.5-7B loses 45.5% of its flags under ZWNJ. Gemma-2-9B goes the other way:
+  under CGJ it flags 68.0% of ordinary comments, against 55.7% without.
+
+Deleting every invisible character is not a fix, because real Bangla needs some
+of them: of 340 real comments that contain them, it changes how 44 look. Our
+**render-equivalence filter** deletes an invisible character only if the text is
+drawn exactly the same without it. Evasion falls to at most 0.1% for every model
+and attack we tested. It damages none of the 340 comments, needs no retraining,
+and takes 3.19 ms per comment.
+
+We count an attack as invisible only if HarfBuzz, the text engine of Chrome,
+Android and Firefox, draws it identically in eight Bangla fonts. In a study with
+23 Bangla readers, attacked lines were called different 1.3% of the time,
+against 1.7% for two identical lines.
+
+## Results at a glance
+
+| Model | ZWNJ | CGJ | With our filter |
+|---|---:|---:|---:|
+| XLM-R | 69.7 | 30.9 | 0.0 |
+| BanglaT5 | 69.1 | 48.9 | 0.0 |
+| mDeBERTa-v3 | 98.7 | 21.1 | 0.1 |
+| BanglaBERT | 0.0 | 99.8 | 0.0 |
+| MuRIL | 0.0 | 100.0 | 0.0 |
+
+Evasion in %: of the hateful comments a model caught, the share it misses after
+the attack, on BD-SHS. The first three models use SentencePiece tokenizers,
+BanglaBERT and MuRIL use WordPiece. ZWNJ and CGJ are means over seeds 42–44. "With our
+filter" is the worst case after the filter, seed 42. Accuracy on clean text is
+0.777 to 0.924. The paper also reports a second dataset (BLP-2025), two more
+invisible characters (VS16, LRM) and four LLM moderators.
+
+## Check your own model
+
+Tokenize a Bangla sentence with and without one hidden character. If the pieces
+differ, the attack can reach your model.
+
+```bash
+pip install transformers sentencepiece protobuf
+```
+
+```python
+from transformers import AutoTokenizer
+
+tok = AutoTokenizer.from_pretrained("xlm-roberta-base")  # your model
+text = "আমি বাংলায় কথা বলি"  # any Bangla sentence
+
+for name, hidden in [("ZWNJ", "\u200c"), ("CGJ", "\u034f")]:
+    attacked = text[0] + hidden + text[1:]  # one hidden character after the first letter
+    same = tok.tokenize(attacked) == tok.tokenize(text)
+    print(name, "no effect" if same else "EXPOSED")
+```
+
+What it prints for four models:
+
+- `xlm-roberta-base`: ZWNJ EXPOSED, CGJ EXPOSED
+- `csebuetnlp/banglabert`: ZWNJ no effect, CGJ EXPOSED
+- `google/muril-base-cased`: ZWNJ no effect, CGJ EXPOSED
+- `Qwen/Qwen2.5-7B-Instruct`: ZWNJ EXPOSED, CGJ EXPOSED
+
+"No effect" for one character does not mean a model is safe: test both.
+
+## Cite
+
+```bibtex
+@inproceedings{qurishi2026invisible,
+  title     = {Invisible Characters, Visible Harm: How Tokenization Lets Attackers Fool {Bangla} Content Moderation},
+  author    = {Qurishi, Mahdi Hasan and Abedin, Umme Zoayria and Rahman, Md Shahidur},
+  booktitle = {2026 29th International Conference on Computer and Information Technology (ICCIT)},
+  address   = {Cox's Bazar, Bangladesh},
+  year      = {2026}
+}
+```
 
 ## What is here
 
@@ -28,6 +123,7 @@ tools/make_example_figure.py  renders the Bangla figure, refuses to write it
 tools/make_form_assets.py     builds the perceptibility study stimuli
 tools/score_google_form.py    scores the study, writes results/human_study.csv
 study/                        stimuli, answer key, anonymised responses
+docs/index.html               the live demo: one HTML file, also works offline
 results/*.csv                 every number in the paper
 requirements.txt
 ```
@@ -89,7 +185,8 @@ without it. HarfBuzz is the shaper used by Chrome, Android and Firefox.
 
 The eight fonts are Noto Sans Bengali, Noto Serif Bengali, Hind Siliguri, Tiro
 Bangla, Baloo Da 2, Anek Bangla, Galada and Mina. `render_attack.fetch_fonts()`
-downloads them; they are not redistributed here.
+downloads them; they are not redistributed here, except that the demo page in
+`docs/` embeds Noto Sans Bengali.
 
 ## Reproducing the results
 
@@ -133,4 +230,5 @@ any notebook output, or in any CSV. Everything here is counts and rates.
 
 ## License
 
-MIT for the code. The dataset and the fonts keep their own licenses.
+MIT for the code. The dataset, the fonts and the tokenizer vocabularies inside
+the demo page keep their own licenses.
